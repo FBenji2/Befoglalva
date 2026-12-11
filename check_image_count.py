@@ -19,7 +19,10 @@ def read_kml(source):
 
 def check_kmz(kmz):
     root = read_kml(kmz)
-    url = root.findtext(".//kml:NetworkLink/kml:Link/kml:href", namespaces=NS)
+    url = root.findtext(
+        ".//kml:NetworkLink/kml:Link/kml:href",
+        namespaces=NS
+    )
 
     if not url:
         raise ValueError("Missing NetworkLink URL")
@@ -27,12 +30,13 @@ def check_kmz(kmz):
     with urlopen(url.strip(), timeout=60) as response:
         remote_root = read_kml(BytesIO(response.read()))
 
-    failed = False
-    total_dates = 0
-    total_images = 0
+    discrepancies = []
 
     for placemark in remote_root.findall(".//kml:Placemark", NS):
-        name = placemark.findtext("kml:name", default="Unnamed", namespaces=NS)
+        name = placemark.findtext(
+            "kml:name", default="Unnamed", namespaces=NS
+        )
+
         description = placemark.findtext(
             "kml:description", default="", namespaces=NS
         )
@@ -47,29 +51,79 @@ def check_kmz(kmz):
             for value in values
         )
 
-        total_dates += dates
-        total_images += images
-
         if dates != images:
-            print(f"  FAIL: {name} - {dates} dates, {images} images")
-            failed = True
+            discrepancies.append((kmz.stem, name, dates, images))
+            print(f"Mismatch: {kmz.stem} / {name}: "
+                  f"{dates} dates, {images} images")
 
-    print(f"  Total: {total_dates} dates, {total_images} images")
-    print(f"  Result: {'FAIL' if failed else 'OK'}")
-
-    return not failed
+    return discrepancies
 
 
-failed = False
+def escape_markdown(text):
+    return text.replace("|", r"\|").replace("\n", " ").replace("\r", "")
 
-for kmz in sorted(ROOT.glob("*.kmz")):
-    print(f"\nChecking {kmz.name}")
 
-    try:
-        if not check_kmz(kmz):
-            failed = True
-    except Exception as e:
-        print(f"  ERROR: {e}")
-        failed = True
+def main():
+    discrepancies = []
+    errors = []
 
-sys.exit(1 if failed else 0)
+    kmz_files = sorted(ROOT.glob("*.kmz"))
+
+    if not kmz_files:
+        errors.append("No KMZ files found.")
+
+    for kmz in kmz_files:
+        print(f"Checking {kmz.name}")
+
+        try:
+            discrepancies.extend(check_kmz(kmz))
+        except Exception as e:
+            errors.append(f"{kmz.name}: {e}")
+            print(f"ERROR: {kmz.name}: {e}")
+
+    if errors:
+        print("Validation incomplete:")
+        for error in errors:
+            print(error)
+        sys.exit(1)
+
+    status = "mismatch" if discrepancies else "match"
+
+    (ROOT / "image_count_status.txt").write_text(
+        status, encoding="utf-8"
+    )
+
+    if discrepancies:
+        lines = [
+            "The following stickers have mismatching date "
+            "and image counts in Google My Maps.",
+            "",
+            "| Map | Sticker | Dates | Images | Difference |",
+            "|---|---|---:|---:|---:|",
+        ]
+
+        for map_name, name, dates, images in sorted(discrepancies):
+            lines.append(
+                f"| {escape_markdown(map_name)} "
+                f"| {escape_markdown(name)} "
+                f"| {dates} | {images} | {images - dates:+d} |"
+            )
+
+        lines.extend([
+            "",
+            f"**Total affected stickers: {len(discrepancies)}**",
+            "",
+            "This issue is automatically updated and will be "
+            "closed when all discrepancies are resolved.",
+        ])
+
+        (ROOT / "image_count_issue.md").write_text(
+            "\n".join(lines) + "\n", encoding="utf-8"
+        )
+
+    print(f"Result: {status}")
+    print(f"Affected stickers: {len(discrepancies)}")
+
+
+if __name__ == "__main__":
+    main()
