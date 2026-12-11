@@ -5,6 +5,15 @@ on:
     - cron: '0 0 * * *'
       timezone: 'Europe/Budapest'
   workflow_dispatch:
+    inputs:
+      job:
+        description: 'Which job to run'
+        type: choice
+        default: all
+        options:
+          - all
+          - backup
+          - check-image-counts
 
 permissions:
   contents: write
@@ -15,6 +24,7 @@ concurrency:
 
 jobs:
   backup:
+    if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'backup'
     runs-on: ubuntu-latest
 
     env:
@@ -80,6 +90,7 @@ jobs:
           fi
 
   check-image-counts:
+    if: github.event_name == 'schedule' || inputs.job == 'all' || inputs.job == 'check-image-counts'
     runs-on: ubuntu-latest
 
     steps:
