@@ -78,3 +78,53 @@ jobs:
               gh issue comment "$issue" --body 'The calculated or saved coordinates have changed. See the updated issue description.'
             fi
           fi
+
+  check-image-counts:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Check image counts
+        run: python check_image_count.py
+
+      - name: Manage image count reminder
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          title='Fix mismatching image counts in Google My Maps'
+
+          issue=$(gh issue list --state open --limit 1000 \
+            --json number,title \
+            --jq '.[] | select(.title == "Fix mismatching image counts in Google My Maps") | .number' \
+            | head -n 1)
+
+          if [[ $(cat image_count_status.txt) == match ]]; then
+            if [[ -n "$issue" ]]; then
+              gh issue close "$issue" \
+                --comment 'All sticker date and image counts now match.'
+            fi
+          elif [[ -z "$issue" ]]; then
+            gh issue create --title "$title" \
+              --body-file image_count_issue.md
+          else
+            gh issue view "$issue" --json body --jq .body \
+              > previous_image_count_issue.md
+
+            if [[ "$(cat previous_image_count_issue.md)" != "$(cat image_count_issue.md)" ]]; then
+              gh issue edit "$issue" \
+                --body-file image_count_issue.md
+
+              gh issue comment "$issue" \
+                --body 'The image count discrepancies have changed. See the updated issue description.'
+            fi
+          fi
